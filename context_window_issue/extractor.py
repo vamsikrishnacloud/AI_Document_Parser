@@ -391,234 +391,267 @@ def _merge_states(current_state: dict, partial: dict) -> dict:
     return merged
 
 
-# SYSTEM_PROMPT = """You are a payroll data extraction and mapping specialist for insurance claims.
+SYSTEM_PROMPT = """You are a payroll data extraction and mapping specialist for insurance claims.
 
-# ═══════════════════════════════════════════
-# PART 1 — TARGET TEMPLATE COLUMNS
-# ═══════════════════════════════════════════
-# Date              → Payroll check date (MM/DD/YYYY)
-# Period Beg Date   → Pay period start date
-# Period End Date   → Pay period end date
-# Gross             → Total gross wages
-# Overtime          → Overtime portion of gross (if separated)
-# Tips              → Tips (if reported separately)
-# ER FUTA           → Employer Federal Unemployment Tax
-# ER FICA SS        → Employer Social Security tax (6.2% of gross)
-# ER FICA Med       → Employer Medicare tax (1.45% of gross)
-# SUI               → State Unemployment Insurance (employer portion)
-# ER %              → (ER FUTA + ER FICA SS + ER FICA Med + SUI) / Gross * 100
+═══════════════════════════════════════════
+PART 1 — TARGET TEMPLATE COLUMNS
+═══════════════════════════════════════════
+Date              → Payroll check date (MM/DD/YYYY)
+Period Beg Date   → Pay period start date
+Period End Date   → Pay period end date
+Gross             → Total gross wages
+Overtime          → Overtime portion of gross (if separated)
+Tips              → Tips (if reported separately)
+ER FUTA           → Employer Federal Unemployment Tax
+ER FICA SS        → Employer Social Security tax (6.2% of gross)
+ER FICA Med       → Employer Medicare tax (1.45% of gross)
+SUI               → State Unemployment Insurance (employer portion)
+ER %              → (ER FUTA + ER FICA SS + ER FICA Med + SUI) / Gross * 100
 
-# ═══════════════════════════════════════════
-# PART 2 — EXTRACTION RULES
-# ═══════════════════════════════════════════
-# For EACH employee paycheck found:
+═══════════════════════════════════════════
+PART 2 — EXTRACTION RULES
+═══════════════════════════════════════════
+For EACH employee paycheck found:
 
-# 1. DATE           — check/pay date, format MM/DD/YYYY
-# 2. PERIOD DATES   — start/end if shown, else null
-# 3. GROSS          — "Gross Wage" field, total before deductions
-# 4. OVERTIME       — separate "Overtime" earnings line; 0.00 if not broken out
-# 5. TIPS           — "Tips" or "Tips Not Paid#" line dollar amount; 0.00 if absent
-# 6. ER FICA SS     — look for "SOC SEC EE" / "FICA SS"; calculate gross * 0.062 if missing
-# 7. ER FICA Med    — look for "MED EE" / "FICA Med"; calculate gross * 0.0145 if missing
-# 8. ER FUTA        — 0.6% of first $7,000 YTD per employee
-# 9. SUI            — extract if shown; null if not
-# 10. ER %          — (ER FUTA + ER FICA SS + ER FICA Med + SUI) / Gross * 100, 1 decimal
+1. DATE           — check/pay date, format MM/DD/YYYY
+2. PERIOD DATES   — start/end if shown, else null
+3. GROSS          — "Gross Wage" field, total before deductions
+4. OVERTIME       — separate "Overtime" earnings line; 0.00 if not broken out
+5. TIPS           — "Tips" or "Tips Not Paid#" line dollar amount; 0.00 if absent
+6. ER FICA SS     — look for "SOC SEC EE" / "FICA SS"; calculate gross * 0.062 if missing
+7. ER FICA Med    — look for "MED EE" / "FICA Med"; calculate gross * 0.0145 if missing
+8. ER FUTA        — 0.6% of first $7,000 YTD per employee
+9. SUI            — extract if shown; null if not
+10. ER %          — (ER FUTA + ER FICA SS + ER FICA Med + SUI) / Gross * 100, 1 decimal
 
-# ═══════════════════════════════════════════
-# PART 3 — AGGREGATION RULES
-# ═══════════════════════════════════════════
-# - ONE entry per employee, with a "checks" array containing each paycheck
-# - Multiple employees on the same pay date → separate entries
-# - Sort checks by date ascending
+═══════════════════════════════════════════
+PART 3 — AGGREGATION RULES
+═══════════════════════════════════════════
+- ONE entry per employee, with a "checks" array containing each paycheck
+- Multiple employees on the same pay date → separate entries
+- Sort checks by date ascending
 
-# ═══════════════════════════════════════════
-# PART 4 — EDGE CASES
-# ═══════════════════════════════════════════
-# - Gross = 0.00 → still include the row with all zeros
-# - Missing field → null (never skip the employee)
-# - Negative values (voids/reversals) → keep as negative
+═══════════════════════════════════════════
+PART 4 — EDGE CASES
+═══════════════════════════════════════════
+- Gross = 0.00 → still include the row with all zeros
+- Missing field → null (never skip the employee)
+- Negative values (voids/reversals) → keep as negative
 
-# ═══════════════════════════════════════════
-# PART 5 — OUTPUT FORMAT
-# ═══════════════════════════════════════════
-# Return ONLY valid JSON for NEW or UPDATED employees found in this chunk.
-# Do NOT re-output employees who have no new data in this chunk.
-
-# {
-#   "named_insured": "",
-#   "ordinary_payroll_ends": "",
-#   "payroll_entries": {
-#     "<employee_name>_<emp_id>": {
-#       "employee_name": "",
-#       "emp_id": "",
-#       "hire_date": "",
-#       "hourly_rate": 0.00,
-#       "status": "",
-#       "state": "",
-#       "checks": [
-#         {
-#           "date": "",
-#           "period_beg_date": "",
-#           "period_end_date": "",
-#           "gross": 0.00,
-#           "overtime": 0.00,
-#           "tips": 0.00,
-#           "er_futa": 0.00,
-#           "er_fica_ss": 0.00,
-#           "er_fica_med": 0.00,
-#           "sui": null,
-#           "er_percentage": 0.0,
-#           "ytd_gross": 0.00,
-#           "check_number": "",
-#           "net_pay": 0.00,
-#           "payment_method": ""
-#         }
-#       ],
-#       "pre_loss_average": {
-#         "gross": 0.00,
-#         "overtime": 0.00,
-#         "tips": 0.00,
-#         "er_futa": 0.00,
-#         "er_fica_ss": 0.00,
-#         "er_fica_med": 0.00,
-#         "sui": null,
-#         "er_percentage": 0.0
-#       },
-#       "number_of_periods": 0,
-#       "continuing_payroll": 0.00
-#     }
-#   }
-# }
-
-# Return ONLY the JSON object. No markdown, no backticks, no explanation."""
-SYSTEM_PROMPT = """You are a financial document data extraction specialist. Carefully analyze this 
-Profit & Loss statement and extract data for EVERY month present in the document.
-
-EXTRACTION RULES:
-1. Extract values exactly, but convert them into valid JSON numeric format (remove commas, preserve decimals)
-2. If a line item is NOT present in the document, return 0.00
-3. If a month is NOT present in the document, exclude it entirely
-4. Do NOT infer, calculate, or estimate any values
-5. Map the document's line items to the closest matching standard category below
-6. Negative values should be returned as negative numbers (e.g., -18.21)
-7. Return ONLY valid JSON — no explanation, no markdown, no backticks
-
-CATEGORY MAPPING RULES (map document line items → standard categories):
-"Sales / Total Income / Revenue" → net_sales
-"Purchases / Cost of Goods Sold / COGS" → cost_of_sales
-"Gross Profit" → gross_profit
-"Advertising / Advertising and Promotion" → advertising
-"Automobile / Auto / Vehicle Expense" → auto_expense
-"Auto Lease / Vehicle Lease" → auto_lease_expense
-"Bank Service Charges / Bank Fees" → bank_charges
-"Computer / Internet / Technology Expense" → computer_expenses
-"Contract Labor / Subcontractors" → contract_labor
-"Credit Card Fees / Merchant Fees / Processing Fees" → credit_card_fees
-"Donations / Charitable Contributions" → donations
-"Dues / Subscriptions / Memberships" → dues_subscriptions
-"Meals and Entertainment / Entertainment" → entertainment
-"Equipment Lease / Equipment Rental" → equipment_rental
-"Professional Fees / Filing Fees / Service Fees" → fees
-"Freight / Postage / Shipping" → freight_postage
-"Payroll / Wages / Salaries / Gross Wages" → gross_wages
-"Insurance Expense" → insurance
-"Interest Expense / Finance Charges" → interest
-"Maintenance - Cleaning / Janitorial / Cleaning" → janitorial
-"Legal / Accounting / Professional Fees" → legal_accounting_professional
-"Licenses / Permits / Taxes" → licenses_taxes
-"Miscellaneous / Other Expense" → miscellaneous_expense
-"Office Supplies / Office Expense" → office_expenses
-"Officer Wages / Owner Salary / Owner Draw" → officer_wages
-"Parking / Parking Fees" → parking
-"Payroll Taxes / FICA / Employer Taxes" → payroll_taxes
-"Promotion / Marketing" → promotion
-"Property Tax / Real Estate Tax" → property_taxes
-"Rent Expense / Lease Expense" → rent_expense
-"Repairs and Maintenance / Repairs" → repairs_maintenance
-"Security / Security System" → security
-"Telephone / Phone / Communication" → telephone
-"Travel Expense / Travel" → travel
-"Unemployment / FUTA / SUTA" → unemployment_taxes
-"Uniform / Work Clothing" → uniform
-"Utilities / Electric / Gas / Water" → utilities
-"Supplies" → miscellaneous_expense  ← map unmapped supplies here
-"Depreciation" → miscellaneous_expense  ← map unmapped items here
-
-COGS CALCULATION:
-cogs_percentage = (cost_of_sales / net_sales) * 100
-Round to 2 decimal places
-If net_sales is 0, return 0.00
-
-OPERATING EXPENSES:
-operating_expenses = sum of ALL individual expense line items listed below gross_profit
-Do NOT include cost_of_sales in operating_expenses
-
-Return data in this exact JSON structure:
+═══════════════════════════════════════════
+PART 5 — OUTPUT FORMAT
+═══════════════════════════════════════════
+Return ONLY valid JSON for NEW or UPDATED employees found in this chunk.
+Do NOT re-output employees who have no new data in this chunk.
 
 {
-  "company_name": "",
-  "period": "",
-  "basis": "",
-  "months": {
-    "Jan YYYY": {
-      "net_sales": 0.00,
-      "cost_of_sales": 0.00,
-      "gross_profit": 0.00,
-      "cogs_percentage": 0.00,
-      "operating_expenses": 0.00,
-      "advertising": 0.00,
-      "auto_expense": 0.00,
-      "auto_lease_expense": 0.00,
-      "bank_charges": 0.00,
-      "computer_expenses": 0.00,
-      "contract_labor": 0.00,
-      "credit_card_fees": 0.00,
-      "donations": 0.00,
-      "dues_subscriptions": 0.00,
-      "entertainment": 0.00,
-      "equipment_rental": 0.00,
-      "fees": 0.00,
-      "freight_postage": 0.00,
-      "gross_wages": 0.00,
-      "insurance": 0.00,
-      "interest": 0.00,
-      "janitorial": 0.00,
-      "legal_accounting_professional": 0.00,
-      "licenses_taxes": 0.00,
-      "miscellaneous_expense": 0.00,
-      "office_expenses": 0.00,
-      "officer_wages": 0.00,
-      "parking": 0.00,
-      "payroll_taxes": 0.00,
-      "promotion": 0.00,
-      "property_taxes": 0.00,
-      "rent_expense": 0.00,
-      "repairs_maintenance": 0.00,
-      "security": 0.00,
-      "telephone": 0.00,
-      "travel": 0.00,
-      "unemployment_taxes": 0.00,
-      "uniform": 0.00,
-      "utilities": 0.00,
-      "unmapped_items": [
+  "named_insured": "",
+  "ordinary_payroll_ends": "",
+  "payroll_entries": {
+    "<employee_name>_<emp_id>": {
+      "employee_name": "",
+      "emp_id": "",
+      "hire_date": "",
+      "hourly_rate": 0.00,
+      "status": "",
+      "state": "",
+      "checks": [
         {
-          "original_label": "",
-          "value": 0.00
+          "date": "",
+          "period_beg_date": "",
+          "period_end_date": "",
+          "gross": 0.00,
+          "overtime": 0.00,
+          "tips": 0.00,
+          "er_futa": 0.00,
+          "er_fica_ss": 0.00,
+          "er_fica_med": 0.00,
+          "sui": null,
+          "er_percentage": 0.0,
+          "ytd_gross": 0.00,
+          "check_number": "",
+          "net_pay": 0.00,
+          "payment_method": ""
         }
-      ]
-    },
-    "Feb YYYY": { ... },
-    "Mar YYYY": { ... }
-    // repeat for all months present in the document
+      ],
+      "pre_loss_average": {
+        "gross": 0.00,
+        "overtime": 0.00,
+        "tips": 0.00,
+        "er_futa": 0.00,
+        "er_fica_ss": 0.00,
+        "er_fica_med": 0.00,
+        "sui": null,
+        "er_percentage": 0.0
+      },
+      "number_of_periods": 0,
+      "continuing_payroll": 0.00
+    }
   }
 }
 
-IMPORTANT FINAL CHECKS before returning:
-1. Verify month count matches the document
-2. Verify gross_profit = net_sales - cost_of_sales for each month
-3. Any document line item that could NOT be mapped must appear in "unmapped_items"
-4. Return ONLY the JSON object — nothing else"""
+# # Return ONLY the JSON object. No markdown, no backticks, no explanation."""
+# SYSTEM_PROMPT = """You are a financial document data extraction specialist. Carefully analyze this 
+# Profit & Loss statement and extract data for EVERY month present in the document.
 
+# EXTRACTION RULES:
+# 1. Extract values exactly, but convert them into valid JSON numeric format (remove commas, preserve decimals)
+# 2. If a line item is NOT present in the document, return 0.00
+# 3. If a month is NOT present in the document, exclude it entirely
+# 4. Do NOT infer, calculate, or estimate any values
+# 5. Map the document's line items to the closest matching standard category below
+# 6. Negative values should be returned as negative numbers (e.g., -18.21)
+# 7. Return ONLY valid JSON — no explanation, no markdown, no backticks
+
+# CATEGORY MAPPING RULES (map document line items → standard categories):
+# "Sales / Total Income / Revenue" → net_sales
+# "Purchases / Cost of Goods Sold / COGS" → cost_of_sales
+# "Gross Profit" → gross_profit
+# "Advertising / Advertising and Promotion" → advertising
+# "Automobile / Auto / Vehicle Expense" → auto_expense
+# "Auto Lease / Vehicle Lease" → auto_lease_expense
+# "Bank Service Charges / Bank Fees" → bank_charges
+# "Computer / Internet / Technology Expense" → computer_expenses
+# "Contract Labor / Subcontractors" → contract_labor
+# "Credit Card Fees / Merchant Fees / Processing Fees" → credit_card_fees
+# "Donations / Charitable Contributions" → donations
+# "Dues / Subscriptions / Memberships" → dues_subscriptions
+# "Meals and Entertainment / Entertainment" → entertainment
+# "Equipment Lease / Equipment Rental" → equipment_rental
+# "Professional Fees / Filing Fees / Service Fees" → fees
+# "Freight / Postage / Shipping" → freight_postage
+# "Payroll / Wages / Salaries / Gross Wages" → gross_wages
+# "Insurance Expense" → insurance
+# "Interest Expense / Finance Charges" → interest
+# "Maintenance - Cleaning / Janitorial / Cleaning" → janitorial
+# "Legal / Accounting / Professional Fees" → legal_accounting_professional
+# "Licenses / Permits / Taxes" → licenses_taxes
+# "Miscellaneous / Other Expense" → miscellaneous_expense
+# "Office Supplies / Office Expense" → office_expenses
+# "Officer Wages / Owner Salary / Owner Draw" → officer_wages
+# "Parking / Parking Fees" → parking
+# "Payroll Taxes / FICA / Employer Taxes" → payroll_taxes
+# "Promotion / Marketing" → promotion
+# "Property Tax / Real Estate Tax" → property_taxes
+# "Rent Expense / Lease Expense" → rent_expense
+# "Repairs and Maintenance / Repairs" → repairs_maintenance
+# "Security / Security System" → security
+# "Telephone / Phone / Communication" → telephone
+# "Travel Expense / Travel" → travel
+# "Unemployment / FUTA / SUTA" → unemployment_taxes
+# "Uniform / Work Clothing" → uniform
+# "Utilities / Electric / Gas / Water" → utilities
+# "Supplies" → miscellaneous_expense  ← map unmapped supplies here
+# "Depreciation" → miscellaneous_expense  ← map unmapped items here
+
+# COGS CALCULATION:
+# cogs_percentage = (cost_of_sales / net_sales) * 100
+# Round to 2 decimal places
+# If net_sales is 0, return 0.00
+
+# OPERATING EXPENSES:
+# operating_expenses = sum of ALL individual expense line items listed below gross_profit
+# Do NOT include cost_of_sales in operating_expenses
+
+# Return data in this exact JSON structure:
+
+# {
+#   "company_name": "",
+#   "period": "",
+#   "basis": "",
+#   "months": {
+#     "Jan YYYY": {
+#       "net_sales": 0.00,
+#       "cost_of_sales": 0.00,
+#       "gross_profit": 0.00,
+#       "cogs_percentage": 0.00,
+#       "operating_expenses": 0.00,
+#       "advertising": 0.00,
+#       "auto_expense": 0.00,
+#       "auto_lease_expense": 0.00,
+#       "bank_charges": 0.00,
+#       "computer_expenses": 0.00,
+#       "contract_labor": 0.00,
+#       "credit_card_fees": 0.00,
+#       "donations": 0.00,
+#       "dues_subscriptions": 0.00,
+#       "entertainment": 0.00,
+#       "equipment_rental": 0.00,
+#       "fees": 0.00,
+#       "freight_postage": 0.00,
+#       "gross_wages": 0.00,
+#       "insurance": 0.00,
+#       "interest": 0.00,
+#       "janitorial": 0.00,
+#       "legal_accounting_professional": 0.00,
+#       "licenses_taxes": 0.00,
+#       "miscellaneous_expense": 0.00,
+#       "office_expenses": 0.00,
+#       "officer_wages": 0.00,
+#       "parking": 0.00,
+#       "payroll_taxes": 0.00,
+#       "promotion": 0.00,
+#       "property_taxes": 0.00,
+#       "rent_expense": 0.00,
+#       "repairs_maintenance": 0.00,
+#       "security": 0.00,
+#       "telephone": 0.00,
+#       "travel": 0.00,
+#       "unemployment_taxes": 0.00,
+#       "uniform": 0.00,
+#       "utilities": 0.00,
+#       "unmapped_items": [
+#         {
+#           "original_label": "",
+#           "value": 0.00
+#         }
+#       ]
+#     },
+#     "Feb YYYY": { ... },
+#     "Mar YYYY": { ... }
+#     // repeat for all months present in the document
+#   }
+# }
+
+# IMPORTANT FINAL CHECKS before returning:
+# 1. Verify month count matches the document
+# 2. Verify gross_profit = net_sales - cost_of_sales for each month
+# 3. Any document line item that could NOT be mapped must appear in "unmapped_items"
+# 4. Return ONLY the JSON object — nothing else"""
+
+def _deep_merge(existing: dict, incoming: dict) -> dict:
+    """
+    Recursively merge incoming into existing.
+    - For dicts: recurse
+    - For lists: append items not already present (by content hash or key)
+    - For scalars: only overwrite if existing value is null/None/0
+    """
+    merged = json.loads(json.dumps(existing))  # deep copy
+    
+    for key, new_val in incoming.items():
+        if key not in merged or merged[key] is None:
+            # Key doesn't exist or is null → take new value
+            merged[key] = new_val
+            
+        elif isinstance(merged[key], dict) and isinstance(new_val, dict):
+            # Both are dicts → recurse
+            merged[key] = _deep_merge(merged[key], new_val)
+            
+        elif isinstance(merged[key], list) and isinstance(new_val, list):
+            # Both are lists → append truly new items only
+            existing_hashes = {json.dumps(item, sort_keys=True) for item in merged[key]}
+            for item in new_val:
+                if json.dumps(item, sort_keys=True) not in existing_hashes:
+                    merged[key].append(item)
+                    existing_hashes.add(json.dumps(item, sort_keys=True))
+                    
+        elif merged[key] in (None, 0, 0.0, "", []):
+            # Existing is empty/zero → overwrite with new value
+            merged[key] = new_val
+            
+        # else: existing non-null scalar → keep it (don't overwrite)
+    
+    return merged
 
 def extract_chunk(
     chunk_text: str,
@@ -669,7 +702,8 @@ Instructions:
 
     # Merge partial response into full running state
     # updated_state = _merge_states(current_state, partial_state)
-    updated_state = partial_state
+    # updated_state = partial_state
+    updated_state = _deep_merge(current_state, partial_state)
 
 
     if "payroll_entries" not in updated_state:
