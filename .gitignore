@@ -1,0 +1,151 @@
+# ======================================
+# Global Python ignore rules
+# ======================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+medcube_ml\route_optimisation\Medcube_logs\medcube-api-logs.log
+
+myenv/
+algo_explaned_html/
+
+route_optimisation/misc
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py.cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# Translations
+*.mo
+*.pot
+
+# Django stuff
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Flask / FastAPI / Streamlit / others
+instance/
+.webassets-cache
+.streamlit/
+.streamlit/secrets.toml
+
+# Docs
+docs/_build/
+
+# Environments
+.env
+.envrc
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+route_optimisation/myenv/
+route_optimisation/js/baseUrl.js
+ui/
+keys/
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+
+# pyenv / Poetry / PDM / Pixi
+.pdm-python
+.pdm-build/
+.pixi/
+__pypackages__/
+
+# Type checking
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+cython_debug/
+
+# IDE / Editor
+.vscode/
+.idea/
+.spyproject
+.ropeproject
+.DS_Store
+Thumbs.db
+
+# System / Backup
+*.bak
+*.swp
+*.tmp
+*.log
+*.pid
+
+# ======================================
+# Per-project virtual envs or builds
+# (if each project has its own venv)
+# ======================================
+**/venv/
+**/.venv/
+**/env/
+**/ENV/
+**/build/
+**/dist/
+**/__pycache__/
+
+# ======================================
+# Custom: ignore secrets / configs per project
+# ======================================
+**/.env
+**/config.json
+**/config.yaml
+**/secrets.json
+**/secrets.yml
+
+# ======================================
+# Ignore any local test or output directories
+# ======================================
+**/output/
+**/logs/
+**/temp/
+**/tmp/
+**/uploads/
+**/data/
+**/reports/
